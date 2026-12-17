@@ -123,9 +123,43 @@ st.markdown(
 
 @st.cache_data
 def load_customers() -> pd.DataFrame:
-    conn = sqlite3.connect(DB_PATH)
-    df = pd.read_sql_query("SELECT * FROM customers", conn)
-    conn.close()
+    if DB_PATH.exists():
+        conn = sqlite3.connect(DB_PATH)
+        df = pd.read_sql_query("SELECT * FROM customers", conn)
+        conn.close()
+    else:
+        # Fallback synthetic dataset when hdfc.db is not present (e.g. Streamlit Cloud)
+        import numpy as np
+        rng = np.random.default_rng(42)
+        n = 5000
+        segments = rng.choice(["Mass", "Affluent", "HNI", "Youth"], size=n, p=[0.45, 0.30, 0.10, 0.15])
+        age_bands = rng.choice(["18-25", "26-35", "36-45", "46-55", "56+"], size=n, p=[0.18, 0.32, 0.25, 0.15, 0.10])
+        income_bands = rng.choice(["<5L", "5L-10L", "10L-25L", "25L+"], size=n, p=[0.35, 0.35, 0.20, 0.10])
+        ab_groups = rng.choice(["A", "B"], size=n)
+        genders = rng.choice(["Male", "Female", "Other"], size=n, p=[0.54, 0.44, 0.02])
+        num_products = rng.integers(1, 6, size=n)
+        balances = np.round(rng.lognormal(mean=10.5, sigma=0.9, size=n), 2)
+        churn_prob = np.clip(0.28 - 0.03 * num_products + np.where(ab_groups == "B", -0.03, 0.02), 0.05, 0.45)
+        is_churned = rng.binomial(1, churn_prob)
+        join_dates = pd.to_datetime("2020-01-01") + pd.to_timedelta(rng.integers(0, 1400, size=n), unit="D")
+        churn_dates = pd.Series(pd.NaT, index=range(n))
+        churned_idx = np.where(is_churned == 1)[0]
+        churn_dates.iloc[churned_idx] = pd.to_datetime("2024-01-01") + pd.to_timedelta(
+            rng.integers(0, 365, size=len(churned_idx)), unit="D"
+        )
+        df = pd.DataFrame({
+            "customer_id": [f"CUST{i:06d}" for i in range(1, n + 1)],
+            "join_date": join_dates,
+            "age_band": age_bands,
+            "gender": genders,
+            "segment": segments,
+            "income_band": income_bands,
+            "avg_monthly_balance_inr": balances,
+            "num_products": num_products,
+            "ab_group": ab_groups,
+            "is_churned": is_churned,
+            "churn_date": churn_dates,
+        })
     df["status"] = df["is_churned"].map({0: "Retained", 1: "Churned"})
     df["join_date"] = pd.to_datetime(df["join_date"], errors="coerce")
     df["churn_date"] = pd.to_datetime(df["churn_date"], errors="coerce")
